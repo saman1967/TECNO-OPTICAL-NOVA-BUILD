@@ -1,0 +1,150 @@
+name: TECNO OPTICAL NOVA Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  SOURCE_REPO: saman1967/TECNO-OPTICAL-ERP
+  SOURCE_REF: integrate/v3-license
+  FLUTTER_VERSION: "stable"
+
+jobs:
+  android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout build configuration
+        uses: actions/checkout@v4
+
+      - name: Checkout private ERP source
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          if [ -z "$SOURCE_REPO_TOKEN" ]; then
+            echo "::error::Missing SOURCE_REPO_TOKEN repository secret."
+            exit 1
+          fi
+          git clone --depth 1 --branch "$SOURCE_REF" "https://x-access-token:${SOURCE_REPO_TOKEN}@github.com/${SOURCE_REPO}.git" app
+          cd app
+          git remote set-url origin "https://github.com/${SOURCE_REPO}.git"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Generate Android platform files if missing
+        working-directory: app
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android .
+          fi
+
+      - name: Install dependencies
+        working-directory: app
+        run: flutter pub get
+
+      - name: Build release APK
+        working-directory: app
+        run: flutter build apk --release
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TECNO-OPTICAL-ERP-Android-APK
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  windows:
+    name: Build Windows EXE package
+    runs-on: windows-latest
+    steps:
+      - name: Checkout build configuration
+        uses: actions/checkout@v4
+
+      - name: Checkout private ERP source
+        shell: pwsh
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:SOURCE_REPO_TOKEN)) {
+            throw "Missing SOURCE_REPO_TOKEN repository secret."
+          }
+          $url = "https://x-access-token:$($env:SOURCE_REPO_TOKEN)@github.com/$env:SOURCE_REPO.git"
+          git clone --depth 1 --branch $env:SOURCE_REF $url app
+          if ($LASTEXITCODE -ne 0) { throw "Private ERP source checkout failed." }
+          git -C app remote set-url origin "https://github.com/$env:SOURCE_REPO.git"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Generate Windows platform files if missing
+        working-directory: app
+        shell: pwsh
+        run: |
+          if (!(Test-Path windows)) {
+            flutter create --platforms=windows .
+            if ($LASTEXITCODE -ne 0) { throw "Windows platform generation failed." }
+          }
+
+      - name: Install dependencies
+        working-directory: app
+        run: flutter pub get
+
+      - name: Build Windows release
+        working-directory: app
+        run: flutter build windows --release
+
+      - name: Package complete Windows runtime
+        shell: pwsh
+        run: |
+          $source = "app/build/windows/x64/runner/Release"
+          if (!(Test-Path "$source/TECNO-OPTICAL-ERP.exe")) {
+            $exe = Get-ChildItem $source -Filter *.exe | Select-Object -First 1
+            if ($null -eq $exe) { throw "No Windows EXE found in release output." }
+          }
+          Compress-Archive -Path "$source/*" -DestinationPath "TECNO-OPTICAL-ERP-Windows-x64.zip" -Force
+
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: TECNO-OPTICAL-ERP-Windows-x64
+          path: TECNO-OPTICAL-ERP-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-assets/*
