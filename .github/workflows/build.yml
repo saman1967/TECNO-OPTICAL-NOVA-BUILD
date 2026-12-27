@@ -57,6 +57,19 @@ jobs:
         working-directory: app
         run: flutter pub get
 
+      - name: Patch legacy usb_serial Gradle repository
+        working-directory: app
+        run: |
+          USB_SERIAL_GRADLE="$HOME/.pub-cache/hosted/pub.dev/usb_serial-0.5.2/android/build.gradle"
+          if [ -f "$USB_SERIAL_GRADLE" ]; then
+            sed -i 's/jcenter()/mavenCentral()/g' "$USB_SERIAL_GRADLE"
+            echo "Patched usb_serial 0.5.2: jcenter() -> mavenCentral()"
+          else
+            echo "usb_serial 0.5.2 Gradle file not found; checking dependency tree"
+            find "$HOME/.pub-cache/hosted/pub.dev" -path "*/usb_serial-*/android/build.gradle" -print
+            exit 1
+          fi
+
       - name: Build release APK
         working-directory: app
         run: flutter build apk --release
