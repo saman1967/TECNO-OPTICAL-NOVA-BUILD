@@ -3,12 +3,8 @@ name: TECNO OPTICAL NOVA — Fresh Build Pipeline
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-    tags:
-      - "nova-v*"
-    paths:
-      - ".github/workflows/nova-build.yml"
+    branches: [main]
+    tags: ["nova-v*"]
 
 permissions:
   contents: read
@@ -36,9 +32,7 @@ jobs:
           cd source
           test -f pubspec.yaml
           test -f lib/main.dart
-          echo "Source branch: $SOURCE_REF"
           git log -1 --oneline
-          grep -n "unified_esc_pos_printer" pubspec.yaml || true
 
   android:
     name: Android Release APK
@@ -51,8 +45,7 @@ jobs:
         run: |
           test -n "$SOURCE_REPO_TOKEN" || { echo "::error::SOURCE_REPO_TOKEN is missing"; exit 1; }
           git clone --depth 1 --branch "$SOURCE_REF" "https://x-access-token:${SOURCE_REPO_TOKEN}@github.com/${SOURCE_REPO}.git" app
-          cd app
-          git remote set-url origin "https://github.com/${SOURCE_REPO}.git"
+          git -C app remote set-url origin "https://github.com/${SOURCE_REPO}.git"
 
       - name: Install Java 17
         uses: actions/setup-java@v5
@@ -66,14 +59,14 @@ jobs:
           channel: ${{ env.FLUTTER_CHANNEL }}
           cache: true
 
-      - name: Generate clean Android runner
+      - name: Generate Android runner and resolve dependencies
         working-directory: app
         run: |
           if [ ! -d android ]; then flutter create --platforms=android .; fi
           flutter doctor -v
           flutter pub get
 
-      - name: Build signed-ready release APK
+      - name: Build release APK
         working-directory: app
         run: flutter build apk --release
 
@@ -110,7 +103,7 @@ jobs:
           channel: ${{ env.FLUTTER_CHANNEL }}
           cache: true
 
-      - name: Generate clean Windows runner and resolve dependencies
+      - name: Generate Windows runner and resolve dependencies
         working-directory: app
         shell: pwsh
         run: |
