@@ -5,11 +5,10 @@ on:
   push:
     branches:
       - main
-    paths:
-      - ".github/workflows/nova-build.yml"
-  push:
     tags:
       - "nova-v*"
+    paths:
+      - ".github/workflows/nova-build.yml"
 
 permissions:
   contents: read
